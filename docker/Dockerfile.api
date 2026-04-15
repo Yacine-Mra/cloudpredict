@@ -1,0 +1,25 @@
+FROM python:3.11-slim AS builder
+WORKDIR /build
+COPY requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+
+FROM python:3.11-slim AS runtime
+LABEL maintainer="CloudPredict Team"
+LABEL version="1.0.0"
+ENV PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV MODEL_PATH=/app/ml/models/model.joblib
+ENV FLASK_APP=app.main
+ENV FLASK_ENV=production
+RUN groupadd -r cloudpredict && useradd -r -g cloudpredict cloudpredict
+WORKDIR /app
+COPY --from=builder /install /usr/local
+COPY app/ ./app/
+COPY ml/ ./ml/
+RUN mkdir -p /app/ml/models
+RUN chown -R cloudpredict:cloudpredict /app
+USER cloudpredict
+EXPOSE 5000
+HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "2", "--threads", "2", "--timeout", "120", "app.main:app"]
